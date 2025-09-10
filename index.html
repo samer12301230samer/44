@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>💬 شات متعدد الوسائط</title>
+  <style>
+    * {margin:0;padding:0;box-sizing:border-box;font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;}
+    body {background: linear-gradient(135deg, #667eea, #764ba2);padding: 20px;min-height: 100vh;}
+    .container {max-width: 600px;margin: 20px auto;background: white;border-radius: 15px;padding: 20px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.2);}
+    h1 {text-align: center;color: #333;margin-bottom: 15px;font-size: 1.5rem;}
+    .auth-section {text-align: center;padding: 20px 0;}
+    #username {display:block;width:80%;padding:10px;margin:10px auto;border:2px solid #ddd;border-radius:8px;font-size:1rem;text-align:center;}
+    button {background:#6c5ce7;color:white;border:none;padding:10px 20px;border-radius:8px;cursor:pointer;font-size:1rem;transition:0.3s;}
+    button:hover {background:#5649c3;}
+    .chat-section {display:none;}
+    .chat-box {height:400px;overflow-y:auto;border:1px solid #ddd;padding:10px;margin-bottom:10px;border-radius:8px;background:#f9f9f9;}
+    .message {padding:8px 12px;margin:8px 0;border-radius:10px;max-width:80%;word-wrap:break-word;}
+    .my-message {background:#6c5ce7;color:white;margin-left:auto;}
+    .other-message {background:#e0e0e0;color:#333;}
+    .message strong {display:block;font-size:0.8rem;margin-bottom:3px;}
+    .my-message strong {color:#fff;}
+    .input-area {display:flex;gap:5px;flex-wrap:wrap;}
+    #messageInput {flex:1;padding:10px;border:2px solid #ddd;border-radius:8px;font-size:1rem;}
+    .logout {display:block;margin:10px auto;background:#ff7675;}
+    .logout:hover {background:#e06565;}
+    .status {text-align:center;color:#27ae60;margin-top:5px;font-weight:bold;}
+    .chat-image {max-width:120px;max-height:120px;border-radius:8px;cursor:pointer;}
+    #imageModal {display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.8);justify-content:center;align-items:center;z-index:999;}
+    #imageModal img {max-width:90%;max-height:90%;border-radius:10px;}
+    #imageModal button {position:absolute;top:15px;right:20px;background:red;color:white;border:none;font-size:18px;padding:5px 10px;cursor:pointer;}
+    @media(max-width:650px){.container{margin:5px;padding:15px;}h1{font-size:1.2rem;}.chat-box{height:300px;}}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>💬 شات متعدد الوسائط</h1>
+
+    <!-- تسجيل الدخول -->
+    <div class="auth-section" id="authSection">
+      <input type="text" id="username" placeholder="أدخل اسمك (أقل من 20 حرفًا)" maxlength="20" required>
+      <button onclick="login()">دخول للشات</button>
+    </div>
+
+    <!-- الشات -->
+    <div class="chat-section" id="chatSection">
+      <div class="status" id="statusBar">✅ جاهز للدردشة!</div>
+      <div class="chat-box" id="chatBox"></div>
+      <div class="input-area">
+        <input type="text" id="messageInput" placeholder="اكتب رسالتك هنا..." maxlength="200">
+        
+        <!-- زر اختيار الصور -->
+        <input type="file" id="imageInput" accept="image/*" style="display:none;" multiple onchange="sendImages(event)">
+        <button onclick="document.getElementById('imageInput').click()">📷 صورة</button>
+
+        <button id="recordBtn" onclick="toggleRecording()">🎤 تسجيل</button>
+        <button id="sendBtn" onclick="sendMessage()">إرسال</button>
+      </div>
+      <button class="logout" onclick="logout()">تسجيل خروج</button>
+    </div>
+  </div>
+
+  <!-- نافذة تكبير الصور -->
+  <div id="imageModal">
+    <button onclick="closeImage()">✖</button>
+    <img id="modalImage">
+  </div>
+
+  <!-- Firebase -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
+
+  <script>
+    const firebaseConfig = {
+      apiKey: "AIzaSyBAg1lDi1bJJ2XOw5AESXWAWEZMqD9fs1Y",
+      authDomain: "sam1-325fc.firebaseapp.com",
+      databaseURL: "https://sam1-325fc-default-rtdb.firebaseio.com",
+      projectId: "sam1-325fc",
+      storageBucket: "sam1-325fc.appspot.com",
+      messagingSenderId: "1028507001776",
+      appId: "1:1028507001776:web:7b758b6753497b6bdeac75",
+      measurementId: "G-RT2BTPY1ZS"
+    };
+    firebase.initializeApp(firebaseConfig);
+    const database = firebase.database();
+    const storage = firebase.storage();
+
+    let currentUser = null;
+
+    function login() {
+      const username = document.getElementById("username").value.trim();
+      if (!username) { alert("يرجى إدخال اسم!"); return; }
+      currentUser = username;
+      document.getElementById("authSection").style.display = "none";
+      document.getElementById("chatSection").style.display = "block";
+      loadMessages();
+    }
+
+    function loadMessages() {
+      const chatBox = document.getElementById("chatBox");
+      const messagesRef = database.ref("messages").orderByChild("timestamp").limitToLast(50);
+
+      messagesRef.on("child_added", snapshot => {
+        const msg = snapshot.val();
+        const div = document.createElement("div");
+        div.classList.add("message");
+        div.classList.add(msg.sender === currentUser ? "my-message" : "other-message");
+
+        if (msg.type === "image") {
+          div.innerHTML = `<strong>${msg.sender}</strong><br>
+                           <img src="${msg.url}" class="chat-image" onclick="openImage('${msg.url}')">`;
+        } else if (msg.type === "audio") {
+          div.innerHTML = `<strong>${msg.sender}</strong><br>
+                           <audio controls src="${msg.url}"></audio>`;
+        } else {
+          div.innerHTML = `<strong>${msg.sender}</strong>: ${msg.text}`;
+        }
+
+        chatBox.appendChild(div);
+        chatBox.scrollTop = chatBox.scrollHeight;
+      });
+    }
+
+    function sendMessage() {
+      if (!currentUser) return;
+      const input = document.getElementById("messageInput");
+      const text = input.value.trim();
+      if (!text) return;
+
+      database.ref("messages").push({
+        sender: currentUser,
+        type: "text",
+        text: text,
+        timestamp: Date.now()
+      });
+
+      input.value = "";
+    }
+
+    // رفع صور متعددة
+    function sendImages(event) {
+      const files = event.target.files;
+      if (!files.length) return;
+
+      Array.from(files).forEach(file => {
+        const storageRef = storage.ref("images/" + Date.now() + "_" + file.name);
+        storageRef.put(file).then(snap => snap.ref.getDownloadURL())
+        .then(url => {
+          database.ref("messages").push({
+            sender: currentUser,
+            type: "image",
+            url: url,
+            timestamp: Date.now()
+          });
+        });
+      });
+    }
+
+    let mediaRecorder;
+    let audioChunks = [];
+    let isRecording = false;
+
+    function toggleRecording() {
+      if (!isRecording) {
+        navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
+          mediaRecorder = new MediaRecorder(stream);
+          mediaRecorder.start();
+          audioChunks = [];
+          mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
+          mediaRecorder.onstop = () => {
+            const audioBlob = new Blob(audioChunks, { type: "audio/webm" });
+            const storageRef = storage.ref("audios/" + Date.now() + ".webm");
+            storageRef.put(audioBlob).then(snap => snap.ref.getDownloadURL())
+            .then(url => {
+              database.ref("messages").push({
+                sender: currentUser,
+                type: "audio",
+                url: url,
+                timestamp: Date.now()
+              });
+            });
+          };
+          document.getElementById("recordBtn").textContent = "⏹ إيقاف";
+          isRecording = true;
+        });
+      } else {
+        mediaRecorder.stop();
+        document.getElementById("recordBtn").textContent = "🎤 تسجيل";
+        isRecording = false;
+      }
+    }
+
+    function openImage(url) {
+      const modal = document.getElementById("imageModal");
+      const img = document.getElementById("modalImage");
+      modal.style.display = "flex";
+      img.src = url;
+    }
+
+    function closeImage() {
+      document.getElementById("imageModal").style.display = "none";
+    }
+
+    function logout() {
+      currentUser = null;
+      document.getElementById("chatSection").style.display = "none";
+      document.getElementById("authSection").style.display = "block";
+      document.getElementById("chatBox").innerHTML = "";
+      document.getElementById("username").value = "";
+    }
+
+    document.getElementById("messageInput").addEventListener("keypress", e => {
+      if (e.key === "Enter") sendMessage();
+    });
+  </script>
+</body>
+</html>
